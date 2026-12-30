@@ -1,0 +1,79 @@
+* {
+    box-sizing: border-box;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+body {
+    padding: 8px;
+    margin: 0;
+    background-color: #222;
+    color: white;
+    text-align: center;
+    overflow-x: hidden;
+    touch-action: manipulation;
+}
+
+img {
+    display: none;
+}
+
+.canvas-container {
+    width: 100%;
+    max-width: 816px;
+    margin: 12px auto;
+}
+
+#main_screen {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 2px solid #444;
+    background-color: #000;
+}
+
+.mobile-controls {
+    width: 100%;
+    max-width: 816px;
+    margin: 10px auto 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.control-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.ctrl-btn {
+    min-width: 54px;
+    height: 54px;
+    padding: 0 12px;
+    border: 2px solid #666;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.14);
+    color: #fff7e3;
+    font-size: 16px;
+    font-weight: bold;
+    touch-action: none;
+}
+
+.ctrl-btn.active {
+    background-color: rgba(242, 131, 28, 0.75);
+    border-color: #f2831c;
+}
+
+.small-btn {
+    height: 40px;
+    font-size: 12px;
+}
+
+.action-btn {
+    min-width: 74px;
+    font-size: 13px;
+}
