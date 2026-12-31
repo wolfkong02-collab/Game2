@@ -7,7 +7,7 @@ let enterPressedInitially = false;
 const audioElement = document.getElementById("theAudio");
 
 function loadImage(src) {
-  const entry = { img: new Image(), loaded: false };
+  const entry = { img: new Image(), loaded: false, bounds: {} };
   entry.img.onload = function () {
     entry.loaded = true;
   };
@@ -34,11 +34,22 @@ const bgImage = loadImage("assets/background.png");
 const tilesetImage = loadImage("assets/Tileset.png");
 
 const groundY = canvas.height - 64;
+const TARGET_BODY_HEIGHT = 112;
+
+const stateHeightFactor = {
+  idle: 1.0,
+  run: 1.0,
+  attack: 1.05,
+  jump: 1.0,
+  crouch: 0.84,
+  hurt: 0.98
+};
+
 const player = {
   x: 110,
-  y: groundY - 120,
+  y: groundY - TARGET_BODY_HEIGHT,
   w: 120,
-  h: 120,
+  h: TARGET_BODY_HEIGHT,
   vx: 0,
   vy: 0,
   facing: "right",
@@ -48,6 +59,74 @@ const player = {
   frame: 0,
   frameTimer: 0
 };
+
+const scanCanvas = document.createElement("canvas");
+const scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+
+function getFrameBounds(entry, frameIndex, totalFrames) {
+  const cacheKey = frameIndex + "_" + totalFrames;
+  if (entry.bounds[cacheKey]) {
+    return entry.bounds[cacheKey];
+  }
+
+  const frameW = Math.floor(entry.img.width / totalFrames);
+  const frameH = entry.img.height;
+  const sx = frameIndex * frameW;
+
+  const fallback = { sx: sx, sy: 0, sw: frameW, sh: frameH };
+  if (frameW <= 0 || frameH <= 0) {
+    entry.bounds[cacheKey] = fallback;
+    return fallback;
+  }
+
+  try {
+    scanCanvas.width = frameW;
+    scanCanvas.height = frameH;
+    scanCtx.clearRect(0, 0, frameW, frameH);
+    scanCtx.drawImage(entry.img, sx, 0, frameW, frameH, 0, 0, frameW, frameH);
+    const data = scanCtx.getImageData(0, 0, frameW, frameH).data;
+
+    let minX = frameW;
+    let minY = frameH;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < frameH; y++) {
+      const rowOffset = y * frameW * 4;
+      for (let x = 0; x < frameW; x++) {
+        const idx = rowOffset + x * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        const isWhiteBg = r > 245 && g > 245 && b > 245;
+        if (a > 20 && !isWhiteBg) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX >= minX && maxY >= minY) {
+      const result = {
+        sx: sx + minX,
+        sy: minY,
+        sw: maxX - minX + 1,
+        sh: maxY - minY + 1
+      };
+      entry.bounds[cacheKey] = result;
+      return result;
+    }
+  } catch (err) {
+    entry.bounds[cacheKey] = fallback;
+    return fallback;
+  }
+
+  entry.bounds[cacheKey] = fallback;
+  return fallback;
+}
 
 function resetGame() {
   player.x = 110;
@@ -128,15 +207,15 @@ function pickSprite() {
   const rightKey = player.state + "Right";
 
   if (sprites[key] && sprites[key].data.loaded) {
-    return { img: sprites[key].data.img, frames: sprites[key].frames, flip: false };
+    return { entry: sprites[key].data, frames: sprites[key].frames, flip: false };
   }
   if (sprites[rightKey] && sprites[rightKey].data.loaded) {
-    return { img: sprites[rightKey].data.img, frames: sprites[rightKey].frames, flip: player.facing === "left" };
+    return { entry: sprites[rightKey].data, frames: sprites[rightKey].frames, flip: player.facing === "left" };
   }
   if (sprites.idleRight.data.loaded) {
-    return { img: sprites.idleRight.data.img, frames: sprites.idleRight.frames, flip: player.facing === "left" };
+    return { entry: sprites.idleRight.data, frames: sprites.idleRight.frames, flip: player.facing === "left" };
   }
-  return { img: null, frames: 1, flip: false };
+  return { entry: null, frames: 1, flip: false };
 }
 
 function update(dt) {
@@ -238,27 +317,30 @@ function drawBackground() {
 
 function drawPlayer() {
   const active = pickSprite();
-  if (!active.img) {
+  if (!active.entry) {
     ctx.fillStyle = "#b11226";
-    ctx.fillRect(player.x + 30, player.y + 14, 60, 106);
+    ctx.fillRect(player.x + 30, player.y + 10, 60, player.h - 10);
     return;
   }
 
-  const frameW = active.img.width / active.frames;
-  const frameH = active.img.height;
-  const sx = (player.frame % active.frames) * frameW;
-  const drawH = player.h;
-  const drawW = (frameW / frameH) * drawH;
-  const drawX = player.x + (player.w - drawW) / 2;
-  const drawY = player.y;
+  const frameIdx = player.frame % active.frames;
+  const box = getFrameBounds(active.entry, frameIdx, active.frames);
+  const factor = stateHeightFactor[player.state] || 1.0;
+
+  const drawH = Math.round(TARGET_BODY_HEIGHT * factor);
+  const drawW = Math.round((box.sw / box.sh) * drawH);
+
+  const footY = player.y + player.h;
+  const drawX = Math.round(player.x + (player.w - drawW) / 2);
+  const drawY = Math.round(footY - drawH);
 
   ctx.save();
   if (active.flip) {
     ctx.translate(drawX + drawW, drawY);
     ctx.scale(-1, 1);
-    ctx.drawImage(active.img, sx, 0, frameW, frameH, 0, 0, drawW, drawH);
+    ctx.drawImage(active.entry.img, box.sx, box.sy, box.sw, box.sh, 0, 0, drawW, drawH);
   } else {
-    ctx.drawImage(active.img, sx, 0, frameW, frameH, drawX, drawY, drawW, drawH);
+    ctx.drawImage(active.entry.img, box.sx, box.sy, box.sw, box.sh, drawX, drawY, drawW, drawH);
   }
   ctx.restore();
 }
